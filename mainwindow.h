@@ -50,12 +50,14 @@ class InstallManager;
 class KodiDataManager;
 class KodiDownloadCoordinator;
 class KodiDownloader;
+class KodiDeleteManager;
 class KodiLogManager;
 class KodiSetupManager;
 class KillServerManager;
 class KeypadManager;
 class RemotePushManager;
 class RebootManager;
+class RefreshAdbManager;
 class ScreenCapManager;
 class SendTextManager;
 class SideloadManager;
@@ -111,7 +113,7 @@ private slots:
     void onApplicationQuit();
     bool validateDeviceSelection(QString& selectedDescription);
     void loadDeviceTableX(QTableWidget* table);
-    void onReqCompleted();
+    void onReqCompleted(QNetworkReply *reply);
     void adhocip();
     void on_actionAbout_triggered();
     void onDeviceTableDoubleClicked(int row, int column);
@@ -145,6 +147,7 @@ private slots:
     bool fileExists(QString path);
     void kill_server();
     void on_actionReboot_triggered();
+    void on_actionRebootRecovery_triggered();
     void deleteRecord(QString descrip);
     void on_donate_clicked();
     void do_versioncheck();
@@ -174,6 +177,7 @@ private slots:
     void infoArchitecture();
     void infolog();
     void on_actiondelthumb_triggered();
+    void on_actionDelete_kodi_data_triggered();
     void on_actionPush_remote_triggered();
     void on_actionCreate_kodi_data_triggered();
     void on_actionUndo_restore_triggered();
@@ -192,7 +196,7 @@ private slots:
     void on_actionKeypad_triggered();
     void on_actionSwitch_View_triggered();
     void switchSize();
-    void on_actionReload_devices_triggered();
+    void refreshAdbButton_clicked();
     void on_infoArchitecture_triggered();
     void setupMenus();
     void applyDebouncedRefresh();
@@ -241,6 +245,7 @@ private:
     ScreenCapManager *m_screenCapManager;
     SendTextManager *m_sendTextManager;
     RebootManager *m_rebootManager;
+    RefreshAdbManager *m_refreshAdbManager;
     SplashScreenManager *m_splashScreenManager;
     ThumbnailManager *m_thumbnailManager;
     TimerManager *m_timerManager;
@@ -249,9 +254,11 @@ private:
     WirelessAdbManager *m_wirelessAdbManager;
     XmlEditorManager *m_xmlEditor;
     KodiDownloader *m_kodiDownloader;
+    KodiDeleteManager *m_kodiDeleteManager;
     KodiDownloadCoordinator *m_kodiDownloadCoordinator;
     QTimer m_progressTimer;
     QHash<QString, QString> m_usbStatusCache;
+    QByteArray m_trackBuffer;
     QProcess *m_trackDevicesProcess = nullptr;
     QTimer *m_trackDebounce = nullptr;
     bool m_quitting = false;
@@ -261,7 +268,7 @@ private:
     KeypadManager *m_keypadManager;
     RemotePushManager *m_remotePushManager;
 
-    const QString vqurl = "http://www.jocala.com/version.txt";
+    const QString vqurl = "https://www.jocala.com/version.txt";
     const QString busypath = "/data/local/tmp/adblink/";
     const QString tempdir = "/data/local/tmp/";
 
@@ -313,6 +320,7 @@ private:
     QMenu *menuFile;
     QMenu *menuKodi;
     QMenu *menuUtility;
+    QMenu *menuReboot;
     QMenu *menuAbout;
     QMenu *menuHelp;
 
@@ -320,6 +328,7 @@ private:
     QAction *actionQuit;
     QAction *actionHelp;
     QAction *actionReboot;
+    QAction *actionRebootRecovery;
     QAction *actionDownload_Kodi;
     QAction *actionView_Kodi_Log;
     QAction *actionView_adbLink_Log;
@@ -329,6 +338,7 @@ private:
     QAction *actionPreferences;
     QAction *infoArchitecture2;
     QAction *actiondelthumb;
+    QAction *actionDelete_kodi_data;
     QAction *actionPush_remote;
     QAction *actionSplash_Screen;
     QAction *View_Changelog;
@@ -340,7 +350,7 @@ private:
     QAction *actionUndo_restore;
     QAction *actionEdit_XML;
     QAction *actionSwitch_View;
-    QAction *actionReload_devices;
+    QAction *actionStop_adb;
 
     const QSize lMainWindowSize = QSize(850, 555);
     const QSize lGridButtonSize = QSize(180, 66);

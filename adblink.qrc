@@ -30,7 +30,7 @@
         <file>assets/devicerecord.html</file>
         <file>assets/fileman.html</file>
         <file>assets/reboot.html</file>
-        <file>assets/reload.html</file>
+        <file>assets/refresh.html</file>
         <file>assets/remote.html</file>
         <file>assets/restore.html</file>
         <file>assets/splash.html</file>
@@ -45,7 +45,6 @@
         <file>assets/download.html</file>
         <file>assets/package.html</file>
         <file>assets/buttons.html</file>
-        <file>assets/build.html</file>
         <file>assets/startstop.html</file>
         <file>assets/kodidata.html</file>
         <file>assets/logviewer.html</file>
@@ -58,6 +57,7 @@
         <file>assets/usbserial.html</file>
         <file>assets/scrcpy.html</file>
         <file>assets/delthumb.html</file>
+        <file>assets/delkodi.html</file>
         <file>assets/deletedevice.html</file>
         <file>assets/disconnect.html</file>
         <file>assets/editdevice.html</file>

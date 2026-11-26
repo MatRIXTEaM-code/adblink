@@ -34,6 +34,7 @@
     #include "adbutils.h"
     #include "getlocaladb.h"
     #include "version.h"
+#include "buildinfo.h"
 #include "adbconnection.h"
 #include "adbdevice.h"
 #include "backupmanager.h"
@@ -56,6 +57,7 @@
 #include "wirelessadbmanager.h"
 #include "xmleditormanager.h"
 #include "kodidatamanager.h"
+#include "kodideletemanager.h"
 #include "kodidownloader.h"
 #include "kodiarchdialog.h"
 #include "kodidownloadcoordinator.h"
@@ -68,6 +70,7 @@
 #include "stringutils.h"
 #include "remotepushmanager.h"
 #include "rebootmanager.h"
+#include "refreshadbmanager.h"
     #include "deviceeditor.h"
 
 #ifdef Q_OS_WIN
@@ -157,6 +160,7 @@
            , m_screenCapManager(new ScreenCapManager(this))
            , m_sendTextManager(new SendTextManager(this))
            , m_rebootManager(new RebootManager(this))
+           , m_refreshAdbManager(new RefreshAdbManager(this))
            , m_splashScreenManager(new SplashScreenManager(this))
            , m_thumbnailManager(new ThumbnailManager(this))
            , m_timerManager(new TimerManager(this))
@@ -165,6 +169,7 @@
            , m_wirelessAdbManager(new WirelessAdbManager(this))
            , m_xmlEditor(new XmlEditorManager(this))
            , m_kodiDownloader(new KodiDownloader(this))
+           , m_kodiDeleteManager(new KodiDeleteManager(this))
            , m_kodiDownloadCoordinator(new KodiDownloadCoordinator(this))
            , m_kodiLogManager(new KodiLogManager(this))
            , m_kodiSetupManager(new KodiSetupManager(this))
@@ -311,6 +316,7 @@
 
 
       logfile(program + " " + version);
+      logfile(buildStamp);
 
       if (m_os == 1) {
             logfile("Windows");
@@ -630,19 +636,20 @@
         m_versionCheckManager->checkVersion(this, databasedir, vqurl,
             stackedWidget, menuKodi, infoArchitecture2,
             m_networkManager,
-            [this]() { onReqCompleted(); },
+            [this](QNetworkReply *reply) { onReqCompleted(reply); },
             currentStack);
     }
 
 
-    void MainWindow::onReqCompleted()
+    void MainWindow::onReqCompleted(QNetworkReply *reply)
     {
-        QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
         if (!reply) {
+            logfile(QStringLiteral("version check: no reply object"));
             return;
         }
 
         if (reply->error() != QNetworkReply::NoError) {
+            logfile(QStringLiteral("version check: network error: %1").arg(reply->errorString()));
             QMessageBox msgBox(this);
             msgBox.setIcon(QMessageBox::Critical);
             msgBox.setWindowTitle(QString());
@@ -657,6 +664,8 @@
         QByteArray data = reply->readAll();
         QString s1(data);
         s1 = s1.trimmed();
+
+        logfile(QStringLiteral("version check: remote %1, local %2").arg(s1, version));
 
         if (version != s1) {
             QDialog dialog(this);
@@ -755,7 +764,7 @@
 
         QString status = deviceTable->item(row, 2)->text();
 
-        if (status == "Connected") {
+        if (isConnectedStatus(status)) {
             disButton_clicked();
         } else if (status == "Disconnected") {
             connButton_clicked();
@@ -852,6 +861,20 @@
 
 
     /////////////////////////////////////////
+    void MainWindow::on_actionRebootRecovery_triggered()
+    {
+        QString selectedDescription;
+        if (!validateDeviceSelection(selectedDescription))
+            return;
+
+        DeviceRecord device = queryDeviceRecord(selectedDescription);
+
+        m_rebootManager->rebootDevice(this, deviceTable, device.isusb, getadb(), "recovery");
+    }
+
+
+
+    /////////////////////////////////////////
     void MainWindow::on_donate_clicked()
     {
 
@@ -865,7 +888,14 @@
 
     void MainWindow::killServer_clicked()
     {
-        m_killServerManager->killServer(this, deviceTable);
+        if (!m_killServerManager->killServer(this, deviceTable))
+            return;
+        for (auto it = m_usbStatusCache.begin(); it != m_usbStatusCache.end();) {
+            if (it.key().contains(QLatin1Char(':')))
+                it = m_usbStatusCache.erase(it);
+            else
+                ++it;
+        }
     }
 
 
@@ -1411,6 +1441,20 @@
             });
     }
 
+    void MainWindow::on_actionDelete_kodi_data_triggered()
+    {
+        QString selectedDescription;
+        if (!validateDeviceSelection(selectedDescription))
+            return;
+
+        DeviceRecord device = queryDeviceRecord(selectedDescription);
+
+        m_kodiDeleteManager->deleteKodiData(this, device, getadb(),
+            [this](const QString &cstring, const QString &jobname) {
+                return RunLongProcess(cstring, jobname);
+            });
+    }
+
 
 
 
@@ -1836,7 +1880,7 @@ bool MainWindow::validateDeviceSelection(QString& selectedDescription) {
  bool hasConnectedDevice = false;
  for (int i = 0; i < deviceTable->rowCount(); ++i) {
                if (deviceTable->item(i, 2) &&
-                   deviceTable->item(i, 2)->text() == "Connected") {
+                   isConnectedStatus(deviceTable->item(i, 2)->text())) {
               hasConnectedDevice = true;
               break;
                }
@@ -1869,7 +1913,7 @@ bool MainWindow::validateDeviceSelection(QString& selectedDescription) {
 
  // Check if the selected device is connected
  if (deviceTable->item(selectedRow, 2) &&
-     deviceTable->item(selectedRow, 2)->text() != "Connected") {
+     !isConnectedStatus(deviceTable->item(selectedRow, 2)->text())) {
                QMessageBox msgBox(this);
                msgBox.setIcon(QMessageBox::Critical);
                msgBox.setWindowTitle(QString());
@@ -1997,31 +2041,20 @@ void MainWindow::startTrackDevices()
     connect(m_trackDevicesProcess, &QProcess::finished,
             this, &MainWindow::onTrackFinished);
 
+    m_trackBuffer.clear();
     m_trackDevicesProcess->start(getadbpath(), QStringList() << QStringLiteral("track-devices"));
 }
 
 void MainWindow::onTrackOutput()
 {
-    while (m_trackDevicesProcess->canReadLine()) {
-        QByteArray line = m_trackDevicesProcess->readLine().trimmed();
-        if (line.isEmpty())
-            continue;
+    m_trackBuffer.append(m_trackDevicesProcess->readAllStandardOutput());
 
-        QString lineStr = QString::fromLatin1(line);
-        QString serial = lineStr.section('\t', 0, 0).trimmed();
-        int firstLetter = 0;
-        while (firstLetter < serial.length() && serial.at(firstLetter).isDigit())
-            firstLetter++;
-        if (firstLetter > 0)
-            serial = serial.mid(firstLetter);
-        QString status = lineStr.section('\t', 1, 1).trimmed();
-        if (serial.isEmpty())
-            continue;
-
-        if (status == QLatin1String("offline"))
-            m_usbStatusCache.remove(serial);
+    const QList<QPair<QString, QString>> entries = parseTrackDevices(m_trackBuffer);
+    for (const QPair<QString, QString> &entry : entries) {
+        if (entry.second == QLatin1String("offline"))
+            m_usbStatusCache.remove(entry.first);
         else
-            m_usbStatusCache[serial] = status;
+            m_usbStatusCache[entry.first] = entry.second;
     }
 
     m_trackDebounce->start(150);
@@ -2039,7 +2072,7 @@ void MainWindow::applyDebouncedRefresh()
         const QString &serial = it.key();
         if (serial.contains(QLatin1Char(':')))
             continue;
-        if (it.value() != QLatin1String("device"))
+        if (!isConnectedStatus(usbStatus(m_usbStatusCache, serial)))
             continue;
         if (!m_dataManager->queryDeviceByDaddr(serial).daddr.isEmpty())
             continue;
@@ -2080,11 +2113,10 @@ void MainWindow::applyDebouncedRefresh()
         loadDeviceTableX(deviceTable);
 }
 
-void MainWindow::on_actionReload_devices_triggered()
+void MainWindow::refreshAdbButton_clicked()
 {
-
-   loadDeviceTableX(deviceTable);;
-
+    m_refreshAdbManager->refreshStatuses(m_usbStatusCache, getadbpath());
+    loadDeviceTableX(deviceTable);
 }
 
 /////////////////////////////////////////////////
@@ -2446,8 +2478,8 @@ for (int i = 0; i < 16; ++i) {
             grid1Buttons[i]->setToolTip("Capture the device screen (Ctrl+C)");
             break;
         case 9:
-            grid1Buttons[i]->setText("Reset ADB");
-            grid1Buttons[i]->setToolTip("Reset the ADB server");
+            grid1Buttons[i]->setText("Refresh ADB");
+            grid1Buttons[i]->setToolTip("Refresh device status from the ADB server");
             break;
         case 10:
             grid1Buttons[i]->setText("Scrcpy");
@@ -2528,8 +2560,8 @@ for (int i = 0; i < 12; ++i) {
             grid2Buttons[i]->setToolTip("Capture the device screen (Ctrl+C)");
             break;
         case 5:
-            grid2Buttons[i]->setText("Reset ADB");
-            grid2Buttons[i]->setToolTip("Reset the ADB server");
+            grid2Buttons[i]->setText("Refresh ADB");
+            grid2Buttons[i]->setToolTip("Refresh device status from the ADB server");
             break;
         case 6:
             grid2Buttons[i]->setText("Start App");
@@ -2766,7 +2798,7 @@ void MainWindow::initGridConnections() {
  connect(grid1Buttons[6], &QPushButton::clicked, this, &MainWindow::mvdataButton_clicked);
  connect(grid1Buttons[7], &QPushButton::clicked, this, &MainWindow::pushTimers_clicked);
  connect(grid1Buttons[8], &QPushButton::clicked, this, &MainWindow::screenCap);
- connect(grid1Buttons[9], &QPushButton::clicked, this, &MainWindow::killServer_clicked);
+ connect(grid1Buttons[9], &QPushButton::clicked, this, &MainWindow::refreshAdbButton_clicked);
  connect(grid1Buttons[10], &QPushButton::clicked, this, &MainWindow::scpyButton_clicked);
  connect(grid1Buttons[11], &QPushButton::clicked, this, &MainWindow::cacheButton_clicked);
  connect(grid1Buttons[12], &QPushButton::clicked, this, &MainWindow::doConsole_clicked);
@@ -2780,7 +2812,7 @@ void MainWindow::initGridConnections() {
  connect(grid2Buttons[2], &QPushButton::clicked, this, &MainWindow::uninstall_Button_clicked);
  connect(grid2Buttons[3], &QPushButton::clicked, this, &MainWindow::infoArchitecture);
  connect(grid2Buttons[4], &QPushButton::clicked, this, &MainWindow::screenCap);
- connect(grid2Buttons[5], &QPushButton::clicked, this, &MainWindow::killServer_clicked);
+ connect(grid2Buttons[5], &QPushButton::clicked, this, &MainWindow::refreshAdbButton_clicked);
  connect(grid2Buttons[6], &QPushButton::clicked, this, &MainWindow::startapp_clicked);
  connect(grid2Buttons[7], &QPushButton::clicked, this, &MainWindow::stopapp_clicked);
  connect(grid2Buttons[8], &QPushButton::clicked, this, &MainWindow::adbshellButton_clicked);
@@ -2833,6 +2865,7 @@ void MainWindow::setupKodiMenu()
     actionEdit_XML = new QAction("Edit XML", this);
     actionSplash_Screen = new QAction("Splash Screen", this);
     actiondelthumb = new QAction("Delete thumbnails", this);
+    actionDelete_kodi_data = new QAction("Delete Kodi data", this);
     actionPush_remote = new QAction("Push remote", this);
     actionDownload_Kodi = new QAction("Download Kodi", this);
     actionKodi_data_usage = new QAction("Kodi data size", this);
@@ -2843,6 +2876,7 @@ void MainWindow::setupKodiMenu()
     menuKodi->addAction(actionEdit_XML);
     menuKodi->addAction(actionSplash_Screen);
     menuKodi->addAction(actiondelthumb);
+    menuKodi->addAction(actionDelete_kodi_data);
     menuKodi->addAction(actionPush_remote);
     menuKodi->addAction(actionDownload_Kodi);
     menuKodi->addAction(actionKodi_version);
@@ -2861,20 +2895,24 @@ void MainWindow::setupUtilityMenu()
     Erase_adbLink_database = new QAction("Initialize adblink", this);
     actionSend_text = new QAction("Send text to device", this);
     actionGet_UID_from_APK_file = new QAction("Get package name", this);
-    actionReload_devices = new QAction("Reload devices", this);
+    actionStop_adb = new QAction("Stop ADB", this);
     View_Changelog = new QAction("View changelog", this);
     actionWireless_ADBD = new QAction("Wireless ADBD", this);
-    actionReboot = new QAction("Reboot device", this);
+    menuReboot = new QMenu("Reboot device", this);
+    actionReboot = new QAction("Reboot", this);
+    actionRebootRecovery = new QAction("Recovery", this);
+    menuReboot->addAction(actionReboot);
+    menuReboot->addAction(actionRebootRecovery);
     menuUtility->addAction(actionSwitch_View);
     menuUtility->addAction(actionReiinstall_Busybox);
     menuUtility->addAction(infoArchitecture2);
     menuUtility->addAction(Erase_adbLink_database);
     menuUtility->addAction(actionSend_text);
     menuUtility->addAction(actionGet_UID_from_APK_file);
-    menuUtility->addAction(actionReload_devices);
+    menuUtility->addAction(actionStop_adb);
     menuUtility->addAction(View_Changelog);
     menuUtility->addAction(actionWireless_ADBD);
-    menuUtility->addAction(actionReboot);
+    menuUtility->addAction(menuReboot->menuAction());
 }
 
 void MainWindow::setupAboutMenu()
@@ -2900,6 +2938,7 @@ void MainWindow::setupMenuConnections()
     connect(actionEdit_XML,             &QAction::triggered, this, &MainWindow::on_actionEdit_XML_triggered);
     connect(actionSplash_Screen,        &QAction::triggered, this, &MainWindow::on_actionSplash_Screen_triggered);
     connect(actiondelthumb,             &QAction::triggered, this, &MainWindow::on_actiondelthumb_triggered);
+    connect(actionDelete_kodi_data,     &QAction::triggered, this, &MainWindow::on_actionDelete_kodi_data_triggered);
     connect(actionPush_remote,          &QAction::triggered, this, &MainWindow::on_actionPush_remote_triggered);
     connect(actionDownload_Kodi,        &QAction::triggered, this, &MainWindow::on_actionDownload_Kodi_triggered);
     connect(actionKodi_data_usage,      &QAction::triggered, this, &MainWindow::on_actionKodi_data_usage_triggered);
@@ -2917,10 +2956,11 @@ void MainWindow::setupMenuConnections()
     connect(Erase_adbLink_database,     &QAction::triggered, this, &MainWindow::on_Erase_adbLink_database_triggered);
     connect(actionSend_text,            &QAction::triggered, this, &MainWindow::on_actionSend_text_triggered);
     connect(actionGet_UID_from_APK_file,&QAction::triggered, this, &MainWindow::on_actionGet_UID_from_APK_file_triggered);
-    connect(actionReload_devices,       &QAction::triggered, this, &MainWindow::on_actionReload_devices_triggered);
+    connect(actionStop_adb,             &QAction::triggered, this, &MainWindow::killServer_clicked);
     connect(View_Changelog,             &QAction::triggered, this, &MainWindow::on_View_Changelog_triggered);
     connect(actionWireless_ADBD,        &QAction::triggered, this, &MainWindow::on_actionWireless_ADBD_triggered);
     connect(actionReboot,               &QAction::triggered, this, &MainWindow::on_actionReboot_triggered);
+    connect(actionRebootRecovery,       &QAction::triggered, this, &MainWindow::on_actionRebootRecovery_triggered);
     connect(actionAbout,                &QAction::triggered, this, &MainWindow::on_actionAbout_triggered);
     connect(actionHelp,                 &QAction::triggered, this, &MainWindow::on_actionHelp_triggered);
 }

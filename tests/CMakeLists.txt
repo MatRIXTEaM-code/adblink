@@ -116,3 +116,12 @@ if(UNIX)
     add_test(NAME restoreflow COMMAND tst_restoreflow)
     set_tests_properties(restoreflow PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
+
+
+# --- Test: Refresh ADB devices parser ---
+qt_add_executable(tst_refreshadb tst_refreshadb.cpp
+    "${CMAKE_SOURCE_DIR}/refreshadbmanager.cpp"
+    "${CMAKE_SOURCE_DIR}/getadbdata.cpp"
+    "${CMAKE_SOURCE_DIR}/adbutils.cpp")
+target_link_libraries(tst_refreshadb PRIVATE testsupport Qt6::Test Qt6::Widgets)
+add_test(NAME refreshadb COMMAND tst_refreshadb)

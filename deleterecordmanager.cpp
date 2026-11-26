@@ -1,7 +1,6 @@
 #include "deleterecordmanager.h"
-#include "getadbdata.h"
-#include "adbutils.h"
 #include "logfile.h"
+#include "stringutils.h"
 
 #include <QMessageBox>
 #include <QTableWidget>
@@ -17,7 +16,6 @@ void DeleteRecordManager::deleteSelectedDevice(QWidget *parentWidget,
                                                 DeleteRecordCallback deleteRecord)
 {
     QString descrip;
-    QString daddr;
 
     int selectedRow = deviceTable->currentRow();
     if (selectedRow >= 0 && deviceTable->item(selectedRow, 0)) {
@@ -35,7 +33,7 @@ void DeleteRecordManager::deleteSelectedDevice(QWidget *parentWidget,
 
     if (!descrip.isEmpty()) {
         if (deviceTable->item(selectedRow, 2) &&
-            deviceTable->item(selectedRow, 2)->text() == "Connected") {
+            isConnectedStatus(deviceTable->item(selectedRow, 2)->text())) {
             QMessageBox msgBox(parentWidget);
             msgBox.setIcon(QMessageBox::Warning);
             msgBox.setWindowTitle(QString());
@@ -61,12 +59,6 @@ void DeleteRecordManager::deleteSelectedDevice(QWidget *parentWidget,
             logfile("Device table was reset during delete operation");
             return;
         }
-        daddr = deviceTable->item(selectedRow, 1)->text();
-
-        QString cstring = getadbpath() + " disconnect " + daddr;
-        QString command = getadbOutput(cstring);
-        logfile(command);
-        logfile("disconnect: " + daddr);
 
         deviceTable->removeRow(selectedRow);
         logfile(descrip + " is deleted");

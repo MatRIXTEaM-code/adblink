@@ -1,8 +1,70 @@
+11/06/26
+
+adblink.8.5
+
+The broken startup update check is fixed. Check for Updates button in
+Preferences was unaffected and still worked.
+
+11/02/26
+
+adblink.8.4
+
+New Kodi > Delete Kodi data: removes the device's Kodi data folder and leaves
+Kodi installed, with a fresh setup built on next start. Stops Kodi first.
+
+Scrcpy arguments are now split and quoted per shell: spaces work and shell
+metacharacters no longer execute. Windows refuses " % and !; nothing is expanded.
+
+10/19/26
+
+adblink.8.3
+
+USB device parsing adjusted to correct for a 4-digit hex header.
+
+The log now includes a build stamp to accommodate hot fixes that don't warrant
+a version update.
+
+10/16/26
+
+adblink.8.2
+
+Refresh ADB is again a main-window button (Kodi and Android views) in place of
+Reset ADB. Refresh asks the adb server for device status and updates the Status
+column to match; network-device status now reflects what adb actually reports.
+
+The old Reset ADB button is now "Stop ADB" in the Utility menu. It asks for
+confirmation, then stops the adb server and disconnects all network devices.
+
+A device in Recovery or Rescue mode is now treated as connected. The status
+column still shows Recovery or Rescue, but the device actions that need a live
+adb connection - ADB Shell in particular - now work, and double-clicking the
+row disconnects it. Delete record stays blocked while the device is reachable.
+
+Utility > Reboot device is now a submenu with "Reboot" (normal) and "Recovery"
+(adb reboot recovery). Both ask for confirmation.
+
+Fixed duplicate device entries. A device could be listed twice, the second copy
+with a stray character at the front of its name (aHA1DB3G7, for example), and
+the device's real entry could read Disconnected while the device was in fact
+connected. adblink was misreading the length header adb puts in front of its
+device list whenever more than one device was attached.
+
+Fixed per-device Scrcpy arguments being ignored when "Ask for Scrcpy
+arguments" is unchecked in preferences.
+
+adb updated to 37.0.1 for macOS, Windows and Linux.
+Windows scrcpy updated to 5.0.1.
+
+macOS: adblink now declares the Apple Events entitlement, and the permission
+prompt explains what it is for, so macOS can remember your approval instead of
+asking again on every use. That covers opening a terminal, and the help,
+changelog and download links.
+
 09/12/26
 
 adblink.8.1
 
-Ghostty Terminal support added for macOS and Linux (Terminal/iTerm2/Ghostty and Gnome/XFCE/Konsole/Ghostty) with fallback guardrails and “not installed” hints.
+Ghostty Terminal support added for macOS and Linux (Terminal/iTerm2/Ghostty and Gnome/XFCE/Konsole/Ghostty) with fallback guardrails and "not installed" hints.
 
 09/12/26
 
@@ -216,7 +278,7 @@ by right-click actions.
 adblink now combines adblink (Kodi) and adblink2 (Android),
 offering two views: Kodi view, retaining all original Kodi
 functionality, and Android view, for users seeking
-adbLink’s features without Kodi. 
+adbLink's features without Kodi. 
 
 Device selection has moved from a dropdown list
 to a scrollable table. The active device is
@@ -574,7 +636,7 @@ jocala.com has reverted to http from https.
 
 Windows 7 users may need to clear Windows 7 DNS cache:
 
-From a command prompt type “ipconfig /flushdns” (without the quotes).
+From a command prompt type "ipconfig /flushdns" (without the quotes).
 
 Your browser may also need to clear its cache as well.
 
@@ -1648,7 +1710,7 @@ bug cleanup in win32 file deletion routines
 adbLink V1.0 changelog
 
 Fix for OS X Fire TV root
-Application home directory change: “adbLink”
+Application home directory change: "adbLink"
 Addition of preferences dialog 
 Addition of support for XBMC forks (BeyondXBMC, XBMCLauncher, etc)
 Pulled files folder preference
