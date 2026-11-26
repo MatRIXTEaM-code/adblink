@@ -124,3 +124,10 @@ qt_add_executable(tst_wirelesspairing tst_wirelesspairing.cpp
 target_link_libraries(tst_wirelesspairing PRIVATE testsupport Qt6::Test Qt6::Widgets)
 add_test(NAME wirelesspairing COMMAND tst_wirelesspairing)
 set_tests_properties(wirelesspairing PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# --- Test: Refresh ADB devices parser ---
+qt_add_executable(tst_refreshadb tst_refreshadb.cpp
+    "${CMAKE_SOURCE_DIR}/refreshadbmanager.cpp"
+    "${CMAKE_SOURCE_DIR}/getadbdata.cpp"
+    "${CMAKE_SOURCE_DIR}/adbutils.cpp")
+target_link_libraries(tst_refreshadb PRIVATE testsupport Qt6::Test Qt6::Widgets)
+add_test(NAME refreshadb COMMAND tst_refreshadb)
