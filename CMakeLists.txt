@@ -53,6 +53,8 @@ set(SOURCES
     adbutils.cpp
     kodienv.cpp
     safetysnapshot.cpp
+    pairdialog.cpp
+    wirelesspairing.cpp
     backupmanager.cpp
     cachemanager.cpp
     connectadb.cpp
@@ -139,6 +141,8 @@ set(HEADERS
     adbutils.h
     kodienv.h
     safetysnapshot.h
+    pairdialog.h
+    wirelesspairing.h
     backupmanager.h
     cachemanager.h
     connectadb.h
