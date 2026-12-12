@@ -25,16 +25,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows x64, os: windows-latest, id: windows-x64, qtarch: win64_msvc2022_64 }
-          - { name: Linux x64,   os: ubuntu-22.04,   id: linux-x64,   qtarch: '' }
-          - { name: macOS,       os: macos-latest,   id: macos,       qtarch: '' }
+          - { name: Windows x64, os: windows-latest, id: windows-x64, qtarch: win64_msvc2022_64, qt: '6.8.*' }
+          - { name: Linux x64,   os: ubuntu-22.04,   id: linux-x64,   qtarch: '', qt: '6.8.*' }
+          - { name: macOS,       os: macos-latest,   id: macos,       qtarch: '', qt: '6.10.*' }
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: ${{ env.QT_VERSION }}
+          version: ${{ matrix.qt }}
           arch: ${{ matrix.qtarch }}
           cache: true
 
