@@ -108,6 +108,13 @@ void busybox_permissions(const QString &adbPrefix)
     ::getadbOutput(cstring);
 }
 
+static bool kodiFolderExists(const QString &adbPrefix, const QString &path)
+{
+    const QString out = ::getadbOutput(adbPrefix + " shell ls -d \"" + path + "\"");
+    return !out.trimmed().isEmpty() && !out.contains("No such file", Qt::CaseInsensitive)
+           && !out.contains("error:", Qt::CaseInsensitive);
+}
+
 QString resolveKodiPath(const QString &adbPrefix, const QString &dataRoot,
                          const QString &xbmcpackage, bool scoped)
 {
@@ -127,10 +134,17 @@ QString resolveKodiPath(const QString &adbPrefix, const QString &dataRoot,
         }
     }
 
-    if (scoped)
-        return dataRoot + "kodi_data/" + xbmcpackage + "/files/.kodi";
+    const QString scopedPath = dataRoot + "kodi_data/" + xbmcpackage + "/files/.kodi";
+    const QString defaultPath = dataRoot + "Android/data/" + xbmcpackage + "/files/.kodi";
 
-    return dataRoot + "Android/data/" + xbmcpackage + "/files/.kodi";
+    if (scoped) {
+        // Android 11+ always counts as scoped, but Kodi may still be in Android/data (Shield, #10)
+        if (!kodiFolderExists(adbPrefix, scopedPath) && kodiFolderExists(adbPrefix, defaultPath))
+            return defaultPath;
+        return scopedPath;
+    }
+
+    return defaultPath;
 }
 
 bool ensureBusyboxInstalled(QWidget *parent, const QString &adbPrefix, const QString &msg)

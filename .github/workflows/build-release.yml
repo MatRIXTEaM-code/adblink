@@ -1,0 +1,172 @@
+name: Build, test and fork pre-release
+
+# Builds adbLink with a stock (shared) Qt 6 on Windows, Linux and macOS, runs the unit tests, and bundles the Qt
+# libraries next to the program. Pushes and pull requests only build and test.
+# Run it by hand (workflow_dispatch) with a tag name such as v8.5-matrix1 to also publish a GitHub pre-release.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Pre-release tag to create (leave empty to only build and test)'
+        required: false
+
+env:
+  QT_VERSION: '6.8.*'
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows x64, os: windows-latest, id: windows-x64, qtarch: win64_msvc2022_64 }
+          - { name: Linux x64,   os: ubuntu-22.04,   id: linux-x64,   qtarch: '' }
+          - { name: macOS,       os: macos-14,       id: macos,       qtarch: '' }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: ${{ matrix.qtarch }}
+          cache: true
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build patchelf libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0
+
+      - name: Configure
+        shell: bash
+        run: |
+          GEN=""
+          if [ "$RUNNER_OS" = "Linux" ]; then GEN="-G Ninja"; fi
+          cmake -S . -B build $GEN -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
+            -DCMAKE_INSTALL_PREFIX="$PWD/stage"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 120
+
+      - name: Install
+        run: cmake --install build --config Release
+
+      - name: Bundle Qt (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          windeployqt --release --no-translations --compiler-runtime stage/adblink.exe
+          Get-ChildItem stage | Select-Object -First 40 | Format-Table Name, Length
+
+      - name: Bundle Qt (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ls -R stage | head -40
+          macdeployqt stage/adblink.app
+          # ad-hoc signature so the bundle is at least internally consistent (not notarized)
+          codesign --force --deep --sign - stage/adblink.app || true
+
+      - name: Bundle Qt (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -e
+          cd stage
+          mkdir -p lib plugins
+          for lib in $(ldd adblink | awk '/Qt6|libicu|libdouble-conversion|libb2|libpcre2-16|libmd4c|libharfbuzz|libfreetype/ {print $3}'); do cp -L "$lib" lib/; done
+          for d in platforms xcbglintegrations imageformats iconengines sqldrivers tls styles; do
+            [ -d "$QT_ROOT_DIR/plugins/$d" ] && cp -r "$QT_ROOT_DIR/plugins/$d" plugins/ || true
+          done
+          # the xcb platform plugin and the other plugins need Qt's xcb-qpa library as well
+          for so in plugins/platforms/*.so; do
+            for lib in $(ldd "$so" | awk '/Qt6/ {print $3}'); do cp -Ln "$lib" lib/; done
+          done
+          printf '[Paths]\nPlugins = plugins\n' > qt.conf
+          patchelf --set-rpath '$ORIGIN/lib' adblink
+          ls -la . lib | head -40
+
+      - name: Package
+        shell: bash
+        run: |
+          set -e
+          NAME="adblink-${{ matrix.id }}"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "$NAME.zip" ./stage/*
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            (cd stage && ditto -c -k --sequesterRsrc --keepParent adblink.app "../$NAME.zip")
+          else
+            tar -czf "$NAME.tar.gz" -C stage .
+          fi
+          ls -la *.zip *.tar.gz 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adblink-${{ matrix.id }}
+          path: |
+            adblink-${{ matrix.id }}.zip
+            adblink-${{ matrix.id }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish pre-release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          merge-multiple: true
+
+      - name: Checksums and notes
+        run: |
+          cd dl && ls -la && sha256sum adblink-* > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
+          cat > notes.md <<EOF
+          # adbLink ${TAG} (fork pre-release)
+
+          Unofficial build of the MatRIXTEaM-code fork of [Jocala/adblink](https://github.com/Jocala/adblink), built from source by GitHub Actions.
+          It is a pre-release built with a standard (shared) Qt 6, not the official static build, so it comes with the Qt libraries beside it.
+
+          **Changes compared with upstream**
+          - Backup/restore use the Kodi path from \`xbmc_env.properties\` (fixes Jocala/adblink#3)
+          - Detect a running Kodi on Android 8+ before restore or data move
+          - Validate the Kodi package name before backup/restore
+          - Safety snapshots before Restore, with Kodi > Undo last restore
+          - Utility > Pair device (Android 11+ wireless debugging pairing)
+          - Android 11+ devices whose Kodi data is still in the default Android/data folder (for example NVIDIA Shield) are no longer sent to a missing \`kodi_data\` folder (Jocala/adblink#10)
+
+          **Installing**
+          - Windows: unzip and run \`adblink.exe\`
+          - macOS: unzip and open \`adblink.app\`. It is not notarized, so right-click > Open the first time
+          - Linux: extract the tarball and run \`./adblink\` (needs the usual X11/xcb libraries)
+
+          Check downloads against \`SHA256SUMS.txt\`. These builds are not code-signed.
+          EOF
+          sed -i 's/^          //' notes.md
+
+      - name: Publish
+        run: |
+          gh release create "$TAG" dl/adblink-* dl/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "adbLink $TAG (fork pre-release)" --notes-file notes.md --prerelease
