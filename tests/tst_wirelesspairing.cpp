@@ -85,6 +85,9 @@ private slots:
 
     void runPairsAndConnects()
     {
+#ifdef Q_OS_WIN
+        QSKIP("the fake adb is a /bin/sh script");
+#endif
         // Succeeds only if adb receives exactly the expected arguments
         writeFakeAdb("#!/bin/sh\n"
                      "if [ \"$1\" = pair ] && [ \"$2\" = 192.168.1.20:37099 ] && [ \"$3\" = 012345 ] && [ $# -eq 3 ]; then\n"
@@ -99,6 +102,9 @@ private slots:
 
     void runSkipsConnectWithoutPort()
     {
+#ifdef Q_OS_WIN
+        QSKIP("the fake adb is a /bin/sh script");
+#endif
         writeFakeAdb("#!/bin/sh\n[ \"$1\" = pair ] && echo 'Successfully paired to x' && exit 0\n"
                      "echo 'connect should not run'; exit 1\n");
         const Result r = run(m_fakeAdb, req("192.168.1.20", "37099", "123456"));
@@ -109,6 +115,9 @@ private slots:
 
     void runDoesNotConnectAfterFailedPair()
     {
+#ifdef Q_OS_WIN
+        QSKIP("the fake adb is a /bin/sh script");
+#endif
         writeFakeAdb("#!/bin/sh\n[ \"$1\" = pair ] && echo 'Failed: Wrong password or connection was dropped.' && exit 1\n"
                      "echo 'connected to x'; exit 0\n");
         const Result r = run(m_fakeAdb, req("192.168.1.20", "37099", "123456", "41235"));
@@ -118,6 +127,9 @@ private slots:
 
     void runTimesOut()
     {
+#ifdef Q_OS_WIN
+        QSKIP("the fake adb is a /bin/sh script");
+#endif
         writeFakeAdb("#!/bin/sh\nexec sleep 30\n");
         QElapsedTimer t;
         t.start();
