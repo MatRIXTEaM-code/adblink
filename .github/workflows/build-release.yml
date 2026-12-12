@@ -27,7 +27,7 @@ jobs:
         include:
           - { name: Windows x64, os: windows-latest, id: windows-x64, qtarch: win64_msvc2022_64 }
           - { name: Linux x64,   os: ubuntu-22.04,   id: linux-x64,   qtarch: '' }
-          - { name: macOS,       os: macos-14,       id: macos,       qtarch: '' }
+          - { name: macOS,       os: macos-latest,   id: macos,       qtarch: '' }
     steps:
       - uses: actions/checkout@v4
 
@@ -61,6 +61,17 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build -C Release --output-on-failure --timeout 120
+
+      - name: Run failing tests directly (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
+          foreach ($t in 'wirelesspairing') {
+            & "build/tests/Release/tst_$t.exe" -v2
+            "exit code: $LASTEXITCODE (0x{0:X})" -f $LASTEXITCODE
+          }
 
       - name: Install
         run: cmake --install build --config Release
